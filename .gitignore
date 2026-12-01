@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+questions.db
+questions.db-*
+backups/
+*.env
+.env
+README.md

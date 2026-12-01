@@ -1,0 +1,29 @@
+[Unit]
+Description=Anonymous Telegram Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vergis
+WorkingDirectory=/home/vergis/anon-bot
+EnvironmentFile=/etc/anon-bot.env
+ExecStart=/home/vergis/anon-bot/venv/bin/python -u bot.py
+Restart=always
+RestartSec=5
+UMask=0077
+
+# Песочница: бот может писать только в свою папку
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/vergis/anon-bot
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
