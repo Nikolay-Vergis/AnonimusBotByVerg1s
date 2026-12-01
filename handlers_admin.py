@@ -20,6 +20,7 @@ from aiogram.types import (
 from config import load_config
 from db import (
     claim_question,
+    clear_questions,
     finalize_question,
     get_question,
     get_questions_paginated,
@@ -226,7 +227,8 @@ async def cmd_admin(message: Message) -> None:
             [
                 InlineKeyboardButton(text="📋 Вопросы", callback_data="list:0"),
                 InlineKeyboardButton(text="📊 Статистика", callback_data="stats"),
-            ]
+            ],
+            [InlineKeyboardButton(text="🗑 Очистить БД", callback_data="clear_menu")],
         ]
     )
     await message.answer(
@@ -237,7 +239,8 @@ async def cmd_admin(message: Message) -> None:
         "<code>/reply &lt;id&gt; &lt;текст&gt;</code> — ответить\n"
         "<code>/search &lt;текст&gt;</code> — поиск\n"
         "<code>/stats</code> — статистика\n"
-        "<code>/backup</code> — скачать бэкап БД\n\n"
+        "<code>/backup</code> — скачать бэкап БД\n"
+        "<code>/clear</code> — очистить БД (с подтверждением)\n\n"
         "💡 Можно просто <b>ответить (Reply)</b> на уведомление о вопросе — "
         "и ответ уйдёт пользователю.\n"
         + (
@@ -407,6 +410,106 @@ async def cb_mark_do(call: CallbackQuery, bot: Bot) -> None:
             ]
         ),
     )
+    await call.answer()
+
+
+# ---------- очистка БД ----------
+async def _clear_menu() -> tuple[str, InlineKeyboardMarkup]:
+    s = await get_stats()
+    text = (
+        "🗑 <b>Очистка БД</b>\n\n"
+        f"Сейчас: всего <b>{s['total']}</b>, отвечено <b>{s['answered']}</b>, "
+        f"ожидают ответа <b>{s['unanswered']}</b>.\n\n"
+        "Что удалить?"
+    )
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"🧹 Только отвеченные ({s['answered']})",
+                    callback_data="clear_ask:answered",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=f"💣 Всё ({s['total']})", callback_data="clear_ask:all"
+                )
+            ],
+            [InlineKeyboardButton(text="🔙 Отмена", callback_data="clear_cancel")],
+        ]
+    )
+    return text, markup
+
+
+@router.message(Command("clear"))
+async def cmd_clear(message: Message) -> None:
+    text, markup = await _clear_menu()
+    await message.answer(text, reply_markup=markup)
+
+
+@router.callback_query(F.data == "clear_menu")
+async def cb_clear_menu(call: CallbackQuery) -> None:
+    text, markup = await _clear_menu()
+    await _show(call, text, markup)
+    await call.answer()
+
+
+@router.callback_query(F.data == "clear_cancel")
+async def cb_clear_cancel(call: CallbackQuery) -> None:
+    await _show(call, "Очистка отменена.", None)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("clear_ask:"))
+async def cb_clear_ask(call: CallbackQuery) -> None:
+    mode = call.data.split(":", 1)[1]
+    if mode not in ("all", "answered"):
+        await call.answer()
+        return
+    s = await get_stats()
+    if mode == "all":
+        count = s["total"]
+        warn = (
+            f"Будут удалены <b>все {count}</b> вопросов, включая "
+            f"<b>{s['unanswered']} без ответа</b>."
+        )
+    else:
+        count = s["answered"]
+        warn = f"Будут удалены <b>{count}</b> отвеченных вопросов. Неотвеченные останутся."
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Да, удалить", callback_data=f"clear_do:{mode}"
+                ),
+                InlineKeyboardButton(text="🔙 Отмена", callback_data="clear_cancel"),
+            ]
+        ]
+    )
+    await _show(
+        call,
+        f"⚠️ <b>Подтвердите очистку</b>\n\n{warn}\n"
+        "Это <b>необратимо</b>. Если нужна копия — сначала сделайте /backup.",
+        markup,
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("clear_do:"))
+async def cb_clear_do(call: CallbackQuery) -> None:
+    mode = call.data.split(":", 1)[1]
+    if mode not in ("all", "answered"):
+        await call.answer()
+        return
+    try:
+        deleted = await clear_questions(only_answered=(mode == "answered"))
+    except Exception as e:
+        logging.exception("Ошибка очистки БД")
+        await _show(call, f"⚠️ Не удалось очистить БД: {html.escape(str(e))}", None)
+        await call.answer()
+        return
+    logging.info("БД очищена администратором (режим=%s, удалено=%s)", mode, deleted)
+    await _show(call, f"🗑 Готово. Удалено вопросов: <b>{deleted}</b>.", None)
     await call.answer()
 
 

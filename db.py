@@ -257,6 +257,24 @@ async def get_stats() -> dict:
         }
 
 
+async def clear_questions(only_answered: bool = False) -> int:
+    """Удаляет вопросы (все или только отвеченные). Возвращает число удалённых.
+    Счётчик id НЕ сбрасывается: старые уведомления в чате не смогут
+    случайно сослаться на новые вопросы."""
+    async with _connect() as db:
+        cursor = await db.execute(
+            "DELETE FROM questions WHERE answered_at IS NOT NULL"
+            if only_answered
+            else "DELETE FROM questions"
+        )
+        deleted = cursor.rowcount
+        await db.commit()
+        # Физически стираем данные из файла БД и WAL
+        await db.execute("VACUUM")
+        await db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return deleted
+
+
 def _backup_sync(dest: str) -> None:
     src = sqlite3.connect(DB_PATH)
     dst = sqlite3.connect(dest)
