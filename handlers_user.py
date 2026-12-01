@@ -127,13 +127,23 @@ async def handle_question(message: Message, bot: Bot) -> None:
         )
     record_id = await save_question(user_id=user.id, text=text, author_info=author_info)
 
+    admin_markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Отметить отвеченным",
+                    callback_data=f"mark_answered:{record_id}",
+                )
+            ]
+        ]
+    )
     admin_text = (
         f"📩 <b>Новый анонимный вопрос</b> <code>#{record_id}</code>\n\n"
         f"{html.escape(text)}\n\n"
         f"<i>Ответьте (Reply) на это сообщение, чтобы ответить пользователю.</i>"
     )
     try:
-        await bot.send_message(config.admin_id, admin_text)
+        await bot.send_message(config.admin_id, admin_text, reply_markup=admin_markup)
     except Exception:
         logging.exception("Не удалось уведомить админа о вопросе #%s", record_id)
         # Запасной вариант: простой текст без HTML. Вопрос в любом случае уже в БД.
@@ -143,6 +153,7 @@ async def handle_question(message: Message, bot: Bot) -> None:
                 f"📩 Новый анонимный вопрос #{record_id}\n\n{text}\n\n"
                 "Ответьте (Reply) на это сообщение, чтобы ответить пользователю.",
                 parse_mode=None,
+                reply_markup=admin_markup,
             )
         except Exception:
             logging.exception("Запасная отправка вопроса #%s тоже не удалась", record_id)
